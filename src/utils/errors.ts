@@ -65,7 +65,8 @@ export const errors = {
     return new SpecGenError(
       'No API key found for LLM provider',
       'NO_API_KEY',
-      `Set ANTHROPIC_API_KEY or OPENAI_API_KEY environment variable.
+      `Set ANTHROPIC_API_KEY or OPENAI_API_KEY environment variable,
+or run 'spec-gen auth login' to authenticate via browser (OAuth).
 Get an API key at https://console.anthropic.com/ or https://platform.openai.com/`
     );
   },

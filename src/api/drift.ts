@@ -17,6 +17,7 @@ import {
 } from '../core/drift/index.js';
 import { createLLMService } from '../core/services/llm-service.js';
 import type { LLMService } from '../core/services/llm-service.js';
+import { resolveAuth } from '../core/services/auth-service.js';
 import type { DriftResult } from '../types/index.js';
 import type { DriftApiOptions, ProgressCallback } from './types.js';
 
@@ -76,13 +77,14 @@ export async function specGenDrift(options: DriftApiOptions = {}): Promise<Drift
   // Create LLM service if needed
   let llm: LLMService | undefined;
   if (llmEnhanced) {
-    const anthropicKey = process.env.ANTHROPIC_API_KEY;
+    const anthropicAuth = await resolveAuth();
+    const hasAnthropicAuth = anthropicAuth.method !== 'none';
     const openaiKey = process.env.OPENAI_API_KEY;
-    if (!anthropicKey && !openaiKey) {
-      throw new Error('No LLM API key found. LLM-enhanced drift requires ANTHROPIC_API_KEY or OPENAI_API_KEY.');
+    if (!hasAnthropicAuth && !openaiKey) {
+      throw new Error('No LLM API key found. LLM-enhanced drift requires authentication. Run: spec-gen auth login');
     }
-    const provider = options.provider ?? (anthropicKey ? 'anthropic' : 'openai');
-    llm = createLLMService({
+    const provider = options.provider ?? ((hasAnthropicAuth || !openaiKey) ? 'anthropic' : 'openai');
+    llm = await createLLMService({
       provider,
       apiBase: options.apiBase ?? specGenConfig.llm?.apiBase,
       sslVerify: options.sslVerify ?? specGenConfig.llm?.sslVerify ?? true,

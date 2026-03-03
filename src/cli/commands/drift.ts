@@ -20,6 +20,7 @@ import {
 } from '../../core/drift/index.js';
 import { createLLMService } from '../../core/services/llm-service.js';
 import type { LLMService } from '../../core/services/llm-service.js';
+import { resolveAuth } from '../../core/services/auth-service.js';
 
 // ============================================================================
 // TYPES
@@ -401,21 +402,20 @@ Pre-commit hook:
       // Create LLM service if --use-llm is specified
       let llm: LLMService | undefined;
       if (opts.useLlm) {
-        const anthropicKey = process.env.ANTHROPIC_API_KEY;
+        const anthropicAuth = await resolveAuth();
+        const hasAnthropicAuth = anthropicAuth.method !== 'none';
         const openaiKey = process.env.OPENAI_API_KEY;
 
-        if (!anthropicKey && !openaiKey) {
-          logger.error('No LLM API key found. --use-llm requires an API key.');
-          logger.discovery('Set ANTHROPIC_API_KEY or OPENAI_API_KEY environment variable.');
-          logger.discovery('  export ANTHROPIC_API_KEY=sk-ant-...');
-          logger.discovery('  export OPENAI_API_KEY=sk-...');
+        if (!hasAnthropicAuth && !openaiKey) {
+          logger.error('No LLM API key found. --use-llm requires authentication.');
+          logger.discovery('Set ANTHROPIC_API_KEY or OPENAI_API_KEY, or run: spec-gen auth login');
           process.exitCode = 1;
           return;
         }
 
-        const provider = anthropicKey ? 'anthropic' : 'openai';
+        const provider = (hasAnthropicAuth || !openaiKey) ? 'anthropic' : 'openai';
         try {
-          llm = createLLMService({
+          llm = await createLLMService({
             provider,
             apiBase: globalOpts.apiBase ?? specGenConfig.llm?.apiBase,
             sslVerify: globalOpts.insecure != null ? !globalOpts.insecure : specGenConfig.llm?.sslVerify ?? true,

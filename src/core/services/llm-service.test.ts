@@ -411,7 +411,7 @@ describe('LLMService', () => {
 
   describe('Provider Initialization', () => {
     it('should create AnthropicProvider with correct properties', () => {
-      const provider = new AnthropicProvider('test-key', 'claude-3-5-sonnet-20241022');
+      const provider = new AnthropicProvider({ apiKey: 'test-key', model: 'claude-3-5-sonnet-20241022' });
 
       expect(provider.name).toBe('anthropic');
       expect(provider.maxContextTokens).toBe(200000);
@@ -497,7 +497,7 @@ describe('Integration Tests (skipped without API keys)', () => {
   const hasOpenAIKey = !!process.env.OPENAI_API_KEY;
 
   it.skipIf(!hasAnthropicKey)('should make real Anthropic API call', async () => {
-    const provider = new AnthropicProvider(process.env.ANTHROPIC_API_KEY!);
+    const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY! });
     const service = new LLMService(provider);
 
     const response = await service.complete({

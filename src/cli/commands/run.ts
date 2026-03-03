@@ -32,6 +32,7 @@ import {
   createLLMService,
   type LLMService,
 } from '../../core/services/llm-service.js';
+import { resolveAuth } from '../../core/services/auth-service.js';
 import {
   SpecGenerationPipeline,
   type PipelineResult,
@@ -499,17 +500,18 @@ The pipeline saves run metadata to .spec-gen/runs/ for tracking.
         throw new Error('No analysis data available for generation');
       }
 
-      // Check for API key
-      const anthropicKey = process.env.ANTHROPIC_API_KEY;
+      // Check for API key or stored OAuth token
+      const anthropicAuth = await resolveAuth();
+      const hasAnthropicAuth = anthropicAuth.method !== 'none';
       const openaiKey = process.env.OPENAI_API_KEY;
 
-      if (!anthropicKey && !openaiKey) {
+      if (!hasAnthropicAuth && !openaiKey) {
         console.log('   ✗ No LLM API key found');
         console.log('');
-        logger.error('Set ANTHROPIC_API_KEY or OPENAI_API_KEY environment variable.');
-        logger.discovery('To get an API key:');
-        logger.discovery('  Anthropic: https://console.anthropic.com/');
-        logger.discovery('  OpenAI: https://platform.openai.com/');
+        logger.error('No authentication found for any LLM provider.');
+        logger.discovery('Options:');
+        logger.discovery('  1. Set ANTHROPIC_API_KEY or OPENAI_API_KEY environment variable');
+        logger.discovery('  2. Run: spec-gen auth login');
         metadata.result = 'failure';
         metadata.error = 'No LLM API key';
         process.exitCode = 1;
@@ -562,10 +564,10 @@ The pipeline saves run metadata to .spec-gen/runs/ for tracking.
       }
 
       // Create LLM service (CLI flags > env vars > config file)
-      const provider = anthropicKey ? 'anthropic' : 'openai';
+      const provider = (hasAnthropicAuth || !openaiKey) ? 'anthropic' : 'openai';
       let llm: LLMService;
       try {
-        llm = createLLMService({
+        llm = await createLLMService({
           provider,
           model: opts.model,
           apiBase: globalOpts.apiBase ?? specGenConfig?.llm?.apiBase,

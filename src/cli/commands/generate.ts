@@ -18,6 +18,7 @@ import {
   createLLMService,
   type LLMService,
 } from '../../core/services/llm-service.js';
+import { resolveAuth } from '../../core/services/auth-service.js';
 import {
   SpecGenerationPipeline,
   type PipelineResult,
@@ -407,25 +408,27 @@ Each spec.md follows OpenSpec conventions:
       // ========================================================================
       logger.section('Pre-flight Checks');
 
-      // Check for API key
-      const anthropicKey = process.env.ANTHROPIC_API_KEY;
+      // Check for API key or stored OAuth token
+      const anthropicAuth = await resolveAuth();
+      const hasAnthropicAuth = anthropicAuth.method !== 'none';
       const openaiKey = process.env.OPENAI_API_KEY;
       const openaiCompatKey = process.env.OPENAI_COMPAT_API_KEY;
       const geminiKey = process.env.GEMINI_API_KEY;
 
-      if (!anthropicKey && !openaiKey && !openaiCompatKey && !geminiKey) {
+      if (!hasAnthropicAuth && !openaiKey && !openaiCompatKey && !geminiKey) {
         logger.error('No LLM API key found.');
         logger.discovery('Set one of the following environment variables:');
         logger.discovery('  ANTHROPIC_API_KEY    → https://console.anthropic.com/');
         logger.discovery('  OPENAI_API_KEY       → https://platform.openai.com/');
         logger.discovery('  GEMINI_API_KEY       → https://aistudio.google.com/');
         logger.discovery('  OPENAI_COMPAT_API_KEY + OPENAI_COMPAT_BASE_URL  → Mistral, Groq, Ollama...');
+        logger.discovery('  Or run: spec-gen auth login');
         process.exitCode = 1;
         return;
       }
 
       // Resolve provider with priority: config > env var auto-detection
-      const envDetectedProvider = anthropicKey ? 'anthropic'
+      const envDetectedProvider = (hasAnthropicAuth || (!openaiKey && !openaiCompatKey && !geminiKey)) ? 'anthropic'
         : geminiKey ? 'gemini'
         : openaiCompatKey ? 'openai-compat'
         : 'openai';
@@ -528,7 +531,7 @@ Each spec.md follows OpenSpec conventions:
       // Create LLM service (CLI flags > env vars > config file)
       let llm: LLMService;
       try {
-        llm = createLLMService({
+        llm = await createLLMService({
           provider: effectiveProvider,
           model: effectiveModel,
           openaiCompatBaseUrl: effectiveBaseUrl,

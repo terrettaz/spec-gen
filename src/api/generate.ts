@@ -13,6 +13,7 @@ import {
 } from '../core/services/config-manager.js';
 import { createLLMService } from '../core/services/llm-service.js';
 import type { LLMService } from '../core/services/llm-service.js';
+import { resolveAuth } from '../core/services/auth-service.js';
 import { SpecGenerationPipeline } from '../core/generator/spec-pipeline.js';
 import { OpenSpecFormatGenerator } from '../core/generator/openspec-format-generator.js';
 import { OpenSpecWriter, type WriteMode } from '../core/generator/openspec-writer.js';
@@ -110,19 +111,20 @@ export async function specGenGenerate(options: GenerateApiOptions = {}): Promise
   const { repoStructure, llmContext, depGraph } = analysisData;
   progress(onProgress, 'Loading analysis', 'complete', `${repoStructure.statistics.analyzedFiles} files`);
 
-  // Resolve provider
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  // Resolve provider — check all auth sources including stored OAuth tokens
+  const anthropicAuth = await resolveAuth();
+  const hasAnthropicAuth = anthropicAuth.method !== 'none';
   const openaiKey = process.env.OPENAI_API_KEY;
   const openaiCompatKey = process.env.OPENAI_COMPAT_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
 
-  if (!anthropicKey && !openaiKey && !openaiCompatKey && !geminiKey) {
+  if (!hasAnthropicAuth && !openaiKey && !openaiCompatKey && !geminiKey) {
     throw new Error(
-      'No LLM API key found. Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or OPENAI_COMPAT_API_KEY.'
+      'No LLM API key found. Set ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, or OPENAI_COMPAT_API_KEY, or run: spec-gen auth login'
     );
   }
 
-  const envDetectedProvider = anthropicKey ? 'anthropic'
+  const envDetectedProvider = (hasAnthropicAuth || (!openaiKey && !openaiCompatKey && !geminiKey)) ? 'anthropic'
     : geminiKey ? 'gemini'
     : openaiCompatKey ? 'openai-compat'
     : 'openai';
@@ -153,7 +155,7 @@ export async function specGenGenerate(options: GenerateApiOptions = {}): Promise
   progress(onProgress, 'Creating LLM service', 'start');
   let llm: LLMService;
   try {
-    llm = createLLMService({
+    llm = await createLLMService({
       provider: effectiveProvider,
       model: effectiveModel,
       openaiCompatBaseUrl: effectiveBaseUrl,

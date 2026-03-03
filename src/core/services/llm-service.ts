@@ -8,6 +8,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import logger from '../../utils/logger.js';
+import { resolveAuth, OAUTH_BETA_HEADER } from './auth-service.js';
 
 // ============================================================================
 // TYPES
@@ -214,20 +215,38 @@ export function estimateTokens(text: string): number {
 /**
  * Anthropic Claude provider
  */
+export interface AnthropicProviderOptions {
+  apiKey?: string;
+  bearerToken?: string;
+  model?: string;
+  baseUrl?: string;
+  sslVerify?: boolean;
+}
+
 export class AnthropicProvider implements LLMProvider {
   name = 'anthropic';
   maxContextTokens = 200000;
   maxOutputTokens = 4096;
 
-  private apiKey: string;
+  private authHeaders: Record<string, string>;
   private model: string;
   private baseUrl: string;
 
-  constructor(apiKey: string, model = 'claude-3-5-sonnet-20241022', baseUrl?: string, sslVerify = true) {
-    this.apiKey = apiKey;
-    this.model = model;
-    this.baseUrl = baseUrl ? normalizeApiBase(baseUrl) : 'https://api.anthropic.com/v1';
-    if (!sslVerify) disableSslVerification();
+  constructor(options: AnthropicProviderOptions) {
+    if (options.bearerToken) {
+      // OAuth bearer tokens require the beta header to be accepted by the API
+      this.authHeaders = {
+        'Authorization': `Bearer ${options.bearerToken}`,
+        'anthropic-beta': OAUTH_BETA_HEADER,
+      };
+    } else if (options.apiKey) {
+      this.authHeaders = { 'x-api-key': options.apiKey };
+    } else {
+      throw new Error('AnthropicProvider requires either apiKey or bearerToken');
+    }
+    this.model = options.model ?? 'claude-3-5-sonnet-20241022';
+    this.baseUrl = options.baseUrl ? normalizeApiBase(options.baseUrl) : 'https://api.anthropic.com/v1';
+    if (options.sslVerify === false) disableSslVerification();
   }
 
   countTokens(text: string): number {
@@ -239,7 +258,7 @@ export class AnthropicProvider implements LLMProvider {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-api-key': this.apiKey,
+        ...this.authHeaders,
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
@@ -973,18 +992,30 @@ export class LLMService {
 /**
  * Create an LLM service with the specified provider
  */
-export function createLLMService(options: LLMServiceOptions = {}): LLMService {
+export async function createLLMService(options: LLMServiceOptions = {}): Promise<LLMService> {
   const providerName = options.provider ?? 'anthropic';
   const sslVerify = options.sslVerify ?? true;
   let provider: LLMProvider;
 
   if (providerName === 'anthropic') {
-    const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) {
-      throw new Error('ANTHROPIC_API_KEY environment variable is not set');
+    const auth = await resolveAuth();
+    if (auth.method === 'none') {
+      throw new Error(
+        'No Anthropic authentication found.\n\n' +
+        'Options:\n' +
+        '  1. Set ANTHROPIC_API_KEY environment variable\n' +
+        '  2. Set ANTHROPIC_AUTH_TOKEN environment variable\n' +
+        '  3. Run: spec-gen auth login'
+      );
     }
     const apiBase = options.apiBase ?? process.env.ANTHROPIC_API_BASE ?? undefined;
-    provider = new AnthropicProvider(apiKey, options.model ?? 'claude-3-5-sonnet-20241022', apiBase, sslVerify);
+    provider = new AnthropicProvider({
+      apiKey: auth.apiKey,
+      bearerToken: auth.bearerToken,
+      model: options.model ?? 'claude-3-5-sonnet-20241022',
+      baseUrl: apiBase,
+      sslVerify,
+    });
   } else if (providerName === 'openai') {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {

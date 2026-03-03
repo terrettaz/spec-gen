@@ -27,6 +27,7 @@ import {
 } from '../core/services/gitignore-manager.js';
 import { createLLMService } from '../core/services/llm-service.js';
 import type { LLMService } from '../core/services/llm-service.js';
+import { resolveAuth } from '../core/services/auth-service.js';
 import { RepositoryMapper } from '../core/analyzer/repository-mapper.js';
 import { DependencyGraphBuilder } from '../core/analyzer/dependency-graph.js';
 import { AnalysisArtifactGenerator } from '../core/analyzer/artifact-generator.js';
@@ -224,19 +225,21 @@ export async function specGenRun(options: RunApiOptions = {}): Promise<RunResult
 
   progress(onProgress, 'Generation', 'start');
 
-  // Check for API key
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  // Check for API key or stored OAuth token
+  const anthropicAuth = await resolveAuth();
+  const hasAnthropicAuth = anthropicAuth.method !== 'none';
   const openaiKey = process.env.OPENAI_API_KEY;
-  if (!anthropicKey && !openaiKey) {
-    throw new Error('No LLM API key found. Set ANTHROPIC_API_KEY or OPENAI_API_KEY.');
+
+  if (!hasAnthropicAuth && !openaiKey) {
+    throw new Error('No LLM API key found. Set ANTHROPIC_API_KEY or OPENAI_API_KEY, or run: spec-gen auth login');
   }
 
   // Create LLM service
-  const provider = options.provider ?? (anthropicKey ? 'anthropic' : 'openai');
+  const provider = options.provider ?? ((hasAnthropicAuth || !openaiKey) ? 'anthropic' : 'openai');
   const model = options.model ?? 'claude-sonnet-4-20250514';
   let llm: LLMService;
   try {
-    llm = createLLMService({
+    llm = await createLLMService({
       provider,
       model,
       apiBase: options.apiBase ?? specGenConfig.llm?.apiBase,

@@ -12,6 +12,7 @@ import { logger } from '../../utils/logger.js';
 import type { VerifyOptions } from '../../types/index.js';
 import { readSpecGenConfig } from '../../core/services/config-manager.js';
 import { createLLMService, type LLMService } from '../../core/services/llm-service.js';
+import { resolveAuth } from '../../core/services/auth-service.js';
 import {
   SpecVerificationEngine,
   type VerificationReport,
@@ -380,21 +381,21 @@ A score >= threshold indicates specs are production-ready.
       // ========================================================================
       // PHASE 2: CHECK LLM API
       // ========================================================================
-      const anthropicKey = process.env.ANTHROPIC_API_KEY;
+      const anthropicAuth = await resolveAuth();
+      const hasAnthropicAuth = anthropicAuth.method !== 'none';
       const openaiKey = process.env.OPENAI_API_KEY;
 
-      if (!anthropicKey && !openaiKey) {
+      if (!hasAnthropicAuth && !openaiKey) {
         logger.error('No LLM API key found.');
-        logger.discovery('Set ANTHROPIC_API_KEY or OPENAI_API_KEY environment variable.');
+        logger.discovery('Set ANTHROPIC_API_KEY or OPENAI_API_KEY, or run: spec-gen auth login');
         process.exitCode = 1;
         return;
       }
 
-      // Create LLM service (CLI flags > env vars > config file)
-      const provider = anthropicKey ? 'anthropic' : 'openai';
+      const provider = (hasAnthropicAuth || !openaiKey) ? 'anthropic' : 'openai';
       let llm: LLMService;
       try {
-        llm = createLLMService({
+        llm = await createLLMService({
           provider,
           apiBase: globalOpts.apiBase ?? specGenConfig.llm?.apiBase,
           sslVerify: globalOpts.insecure != null ? !globalOpts.insecure : specGenConfig.llm?.sslVerify ?? true,

@@ -10,6 +10,7 @@ import { access, readFile } from 'node:fs/promises';
 import { readSpecGenConfig } from '../core/services/config-manager.js';
 import { createLLMService } from '../core/services/llm-service.js';
 import type { LLMService } from '../core/services/llm-service.js';
+import { resolveAuth } from '../core/services/auth-service.js';
 import { SpecVerificationEngine } from '../core/verifier/verification-engine.js';
 import type { DependencyGraphResult } from '../core/analyzer/dependency-graph.js';
 import type { GenerationReport } from '../core/generator/openspec-writer.js';
@@ -79,17 +80,19 @@ export async function specGenVerify(options: VerifyApiOptions = {}): Promise<Ver
   }
   progress(onProgress, 'Loading analysis', 'complete');
 
-  // Create LLM service
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  // Create LLM service — resolveAuth() checks env vars + stored OAuth tokens
+  const anthropicAuth = await resolveAuth();
+  const hasAnthropicAuth = anthropicAuth.method !== 'none';
   const openaiKey = process.env.OPENAI_API_KEY;
-  if (!anthropicKey && !openaiKey) {
-    throw new Error('No LLM API key found. Set ANTHROPIC_API_KEY or OPENAI_API_KEY.');
+
+  if (!hasAnthropicAuth && !openaiKey) {
+    throw new Error('No LLM API key found. Set ANTHROPIC_API_KEY or OPENAI_API_KEY, or run: spec-gen auth login');
   }
 
-  const provider = options.provider ?? (anthropicKey ? 'anthropic' : 'openai');
+  const provider = options.provider ?? ((hasAnthropicAuth || !openaiKey) ? 'anthropic' : 'openai');
   let llm: LLMService;
   try {
-    llm = createLLMService({
+    llm = await createLLMService({
       provider,
       model: options.model,
       apiBase: options.apiBase ?? specGenConfig.llm?.apiBase,
